@@ -10,7 +10,7 @@ import "std/str" as str
 import "std/time" as time
 import "std/map" as map
 
-const num_langs: Usize = 28
+const num_langs: Usize = 29
 const metric_token: I32 = 0
 const metric_norm_char: I32 = 1
 const metric_raw_char: I32 = 2
@@ -54,6 +54,7 @@ def get_languages() -> Array[LangInfo]
   out.push(LangInfo.new("ex", "Elixir", "Elixir (elixir)", "ex", "BEAM Functional JIT", 0x8847B9))
   out.push(LangInfo.new("dew", "Dewdrop", "Dewdrop (dew)", "dew", "Zero-libc SSA AOT", 0x1B8A4B))
   out.push(LangInfo.new("mach", "Mach", "Mach (mach)", "mach", "Zero-libc Systems AOT", 0xE11D90))
+  out.push(LangInfo.new("vx", "Vx", "Vx (vxc)", "vx", "Ownership AOT", 0x7DD3FC))
   out
 end
 

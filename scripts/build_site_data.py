@@ -61,6 +61,7 @@ LANG_META = {
     "ex": {"name": "Elixir", "ext": "ex", "tier": "Managed / JIT", "flags": "elixirc / elixir (OTP 29 JIT)", "memory": "Per-process BEAM GC", "note": "Precompiled BEAM bytecode running on Erlang/OTP 29 JIT with Task.async_stream for MT; size is .beam only.", "repo": "https://github.com/elixir-lang/elixir"},
     "dew": {"name": "Dewdrop", "ext": "dew", "tier": "Native AOT", "flags": "dew build --opt release", "memory": "Manual / region (zero-GC)", "note": "Self-hosted direct-to-SSA compiler emitting static zero-libc native x86_64 binaries.", "repo": "https://github.com/dewdrop-org/dewdrop"},
     "mach": {"name": "Mach", "ext": "mach", "tier": "Native AOT", "flags": "mach build -O --no-debug", "memory": "Manual (zero-GC)", "note": "Self-hosted compiler and linker with zero-libc Mach stdlib targeting native x86_64.", "repo": "https://github.com/briar-systems/mach"},
+    "vx": {"name": "Vx", "ext": "vx", "tier": "Native AOT", "flags": "vxc -O3", "memory": "Ownership / RefArena (08/20)", "note": "LLVM backend; targets the host CPU by default (AVX2/AVX-512 on x86_64); hot loops use unchecked indexing."},
 }
 
 
@@ -406,8 +407,8 @@ def build_dataset(snapshot: dict) -> dict:
             "Cold runs measure full process lifetime, including startup, runtime init, and JIT warmup.",
             "C (gcc -O3 -std=c23 -pthread -lm) is fixed as the 1.000x (Score 100.0) control in every pass and every workload.",
             "Only languages with 20/20 verified RESULT= output parity receive a rank.",
-            "08_binary_trees and 20_mt_binary_trees use different memory strategies across languages: manual/RAII (C, C++, Zig, H --no-gc, Koru, Dewdrop, Mach), Box ownership (Rust, Blood, Sweat), ARC/ORC (Swift, Nim), flat index arenas (Fire), and GC/managed runtimes (HV, D, V, Go, Haskell, Dart, OCaml, Kotlin, C#, F#, Scala, TypeScript, PHP, Elixir, Ruby). Use the Compute 18 view to exclude them.",
-            "Default release flags differ in ISA and safety defaults: Sweat 1.3.0 emits 512-bit AVX-512 (%zmm) by default on the Ryzen 9 7950X host (C, C++, H, and Rust target baseline x86_64 SSE2); Rust, Go, C#, F#, Kotlin, Swift, Blood, and Sweat keep bounds checks on while C, C++, H (--no-gc), and D (-boundscheck=off) use unchecked compute indexing.",
+            "08_binary_trees and 20_mt_binary_trees use different memory strategies across languages: manual/RAII (C, C++, Zig, H --no-gc, Koru, Dewdrop, Mach), Box ownership (Rust, Blood, Sweat), ARC/ORC (Swift, Nim), flat index arenas (Fire), cleared RefArenas (Vx), and GC/managed runtimes (HV, D, V, Go, Haskell, Dart, OCaml, Kotlin, C#, F#, Scala, TypeScript, PHP, Elixir, Ruby). Use the Compute 18 view to exclude them.",
+            "Default release flags differ in ISA and safety defaults: Vx compiles for the host CPU (AVX2/AVX-512 where available); Sweat 1.3.0 emits 512-bit AVX-512 (%zmm) by default on the Ryzen 9 7950X host (C, C++, H, and Rust target baseline x86_64 SSE2); Rust, Go, C#, F#, Kotlin, Swift, Blood, and Sweat keep bounds checks on while C, C++, H (--no-gc), and D (-boundscheck=off) use unchecked compute indexing.",
             "HV runs inside its Dual-Plane Broker/Target seccomp-bpf + Landlock sandbox on every timed run.",
             "Reported binary sizes for C# (.dll), F# (.dll), Kotlin (.jar), Scala (.jar), Elixir (.beam), TypeScript (.ts), PHP (.php), and Ruby (.rb) exclude the shared runtime/VM.",
             "Small gaps (~1-2%) fall within run-to-run noise; inspect the 3-pass [min-max] spread before treating close ranks as distinct.",

@@ -1,0 +1,65 @@
+// Mandelbrot set on a 2048x2048 grid, 256 iterations, packed into a 1-bit-per-pixel image,
+// then the inside count and the FNV-1a hash of the image bytes.
+import core::convert;
+import std::string;
+import std::vec;
+
+fn run_mandelbrot(w : i32, h : i32, max_iter : i32, out_inside : &mut u64, out_hash : &mut u64) -> void {
+  let row_bytes = w >> 3;
+  let mut img = Vec<u8>::with_capacity(row_bytes * h);
+  for _i in 0..row_bytes * h {
+    img.push(0u8);
+  }
+
+  let mut inside : u64 = 0u64;
+  let inv_w : f64 = 2.0 / f64::from(w);
+  let inv_h : f64 = 2.0 / f64::from(h);
+
+  for y in 0..h {
+    let ci = f64::from(y) * inv_h - 1.0;
+    let row = y * row_bytes;
+    let mut byte_acc : u8 = 0u8;
+    for x in 0..w {
+      let cr = f64::from(x) * inv_w - 1.5;
+      let mut zr : f64 = 0.0;
+      let mut zi : f64 = 0.0;
+      let mut iter = 0;
+      while iter < max_iter {
+        let zr2 = zr * zr;
+        let zi2 = zi * zi;
+        if zr2 + zi2 > 4.0 {
+          break;
+        }
+        zi = 2.0 * zr * zi + ci;
+        zr = zr2 - zi2 + cr;
+        iter += 1;
+      }
+      byte_acc = byte_acc << 1u8;
+      if iter == max_iter {
+        byte_acc = byte_acc | 1u8;
+        inside += 1u64;
+      }
+      if (x & 7) == 7 {
+        img[row + (x >> 3)] = byte_acc;
+        byte_acc = 0u8;
+      }
+    }
+  }
+
+  let mut hash : u64 = 14695981039346656037u64;
+  let total = row_bytes * h;
+  for i in 0..total {
+    hash = (hash ^ u64::from(img[i])).wrapping_mul(1099511628211u64);
+  }
+
+  *out_inside = inside;
+  *out_hash = hash;
+}
+
+fn main() -> i32 {
+  let mut inside : u64 = 0u64;
+  let mut hash : u64 = 0u64;
+  run_mandelbrot(2048, 2048, 256, &mut inside, &mut hash);
+  println!("RESULT={}:{}", inside, hash);
+  return 0;
+}

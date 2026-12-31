@@ -52,13 +52,14 @@ COMMENT_STYLE: dict[str, dict] = {
     "ex":    {"line": ["#"],  "block": [], "nested": False},
     "dew":   {"line": ["//"], "block": [("/*", "*/")], "nested": False},
     "mach":  {"line": ["#"],  "block": [], "nested": False},
+    "vx":    {"line": ["//"], "block": [], "nested": False},
 }
 
 DEFAULT_ORDER = [
     "c", "cpp", "zig", "rs", "d", "v", "go", "cs", "scala",
     "h", "hv", "swt", "blood", "ocaml", "rb", "php", "fire", "koru",
     "nim", "ts", "fs", "hs", "kt", "swift", "dart", "ex",
-    "dew", "mach",
+    "dew", "mach", "vx",
 ]
 
 TOKEN_RE = re.compile(

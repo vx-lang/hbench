@@ -167,3 +167,8 @@ with or endorsed by them.
     - Owner: Briar Systems / Mach contributors (`briar-systems/mach`, `machlang.org`)
     - Source: https://machlang.org/assets/mach-tile.svg
     - License: MIT.
+
+33. Vx (`site/public/logos/vx.svg`)
+    - Owner: Vx Project authors (`vx-lang/Vx`)
+    - Source: https://github.com/vx-lang/Vx/blob/main/www/favicon.svg
+    - License: Apache-2.0 WITH LLVM-exception.

@@ -1,0 +1,210 @@
+// LZ77 compression and decompression of a 16 MiB synthetic corpus, with an FNV-1a check.
+// The hot loops read and write the buffers through raw pointers: every position they touch is
+// below the length that the loop conditions check, as in the C program. Positions are u64,
+// whose arithmetic wraps as C's size_t does, where usize arithmetic is checked.
+import core::convert;
+import core::ptr;
+import core::slice;
+import std::string;
+import std::vec;
+
+const CORPUS_LEN : i32 = 16777216;
+const HASH_SIZE : i32 = 65536;
+const MAX_DIST : u64 = 32767;
+const MAX_MATCH : u64 = 131;
+const NO_POS : u32 = 0xFFFFFFFFu32;
+
+fn byte_at(p : *const u8, i : u64) -> u8 {
+  return unsafe { read(add(p, i as usize)) };
+}
+
+fn set_byte(p : *mut u8, i : u64, v : u8) -> void {
+  unsafe { write(add_mut(p, i as usize), v); }
+}
+
+// Copies n bytes from src[si..] to dst[di..]; the ranges do not overlap.
+fn copy_bytes(src : *const u8, si : u64, dst : *mut u8, di : u64, n : u64) -> void {
+  unsafe { copy_nonoverlapping(add(src, si as usize), add_mut(dst, di as usize), n as usize); }
+}
+
+fn load_u32_le(p : *const u8, i : u64) -> u32 {
+  return u32::from(byte_at(p, i)) | (u32::from(byte_at(p, i + 1u64)) << 8u32) |
+    (u32::from(byte_at(p, i + 2u64)) << 16u32) | (u32::from(byte_at(p, i + 3u64)) << 24u32);
+}
+
+fn hash4(v : u32) -> u64 {
+  return u64::from((v * 2654435761u32) >> 16u32);
+}
+
+// A vector of `n` bytes that the caller writes before it reads them, as from malloc.
+fn uninit_bytes(n : i32) -> Vec<u8> {
+  let mut v = Vec<u8>::with_capacity(n);
+  unsafe { v.set_len(n); }
+  return v;
+}
+
+fn lz77_compress(src : &Vec<u8>, dst : &mut Vec<u8>) -> u64 {
+  let n = src.len() as u64;
+  let sp : *const u8 = src.as_mut_ptr() as *const u8;
+  let dp = dst.as_mut_ptr();
+  let mut table = Vec<u32>::with_capacity(HASH_SIZE);
+  for _i in 0..HASH_SIZE {
+    table.push(NO_POS);
+  }
+  // hash4 is below 65536, the length of the table.
+  let ht = table.as_mut_ptr();
+  let mut ip = 0u64;
+  let mut op = 0u64;
+  let mut lit_start = 0u64;
+  while ip + 4u64 <= n {
+    let h = hash4(load_u32_le(sp, ip)) as usize;
+    let cand = unsafe { read(add(ht as *const u32, h)) };
+    unsafe { write(add_mut(ht, h), ip as u32); }
+
+    let mut best_len = 0u64;
+    let mut best_dist = 0u64;
+    let c = u64::from(cand);
+    if cand != NO_POS && ip > c && ip - c <= MAX_DIST {
+      let mut max_l = n - ip;
+      if max_l > MAX_MATCH {
+        max_l = MAX_MATCH;
+      }
+      let mut mlen = 0u64;
+      while mlen < max_l && byte_at(sp, c + mlen) == byte_at(sp, ip + mlen) {
+        mlen += 1u64;
+      }
+      if mlen >= 4u64 {
+        best_len = mlen;
+        best_dist = ip - c;
+      }
+    }
+
+    if best_len >= 4u64 {
+      while lit_start < ip {
+        let mut chunk = ip - lit_start;
+        if chunk > 128u64 {
+          chunk = 128u64;
+        }
+        set_byte(dp, op, (chunk - 1u64) as u8);
+        op += 1u64;
+        copy_bytes(sp, lit_start, dp, op, chunk);
+        op += chunk;
+        lit_start += chunk;
+      }
+      set_byte(dp, op, (128u64 + (best_len - 4u64)) as u8);
+      set_byte(dp, op + 1u64, (best_dist & 0xFFu64) as u8);
+      set_byte(dp, op + 2u64, ((best_dist >> 8u64) & 0xFFu64) as u8);
+      op += 3u64;
+      let next_ip = ip + best_len;
+      let mut cur = ip + 1u64;
+      while cur < next_ip && cur + 4u64 <= n {
+        unsafe { write(add_mut(ht, hash4(load_u32_le(sp, cur)) as usize), cur as u32); }
+        cur += 1u64;
+      }
+      ip = next_ip;
+      lit_start = ip;
+    } else {
+      ip += 1u64;
+    }
+  }
+  while lit_start < n {
+    let mut chunk = n - lit_start;
+    if chunk > 128u64 {
+      chunk = 128u64;
+    }
+    set_byte(dp, op, (chunk - 1u64) as u8);
+    op += 1u64;
+    copy_bytes(sp, lit_start, dp, op, chunk);
+    op += chunk;
+    lit_start += chunk;
+  }
+  return op;
+}
+
+fn lz77_decompress(src : &Vec<u8>, comp_len : u64, dst : &mut Vec<u8>) -> u64 {
+  let sp : *const u8 = src.as_mut_ptr() as *const u8;
+  let dp = dst.as_mut_ptr();
+  let dr = dp as *const u8;
+  let mut ip = 0u64;
+  let mut op = 0u64;
+  while ip < comp_len {
+    let tag = byte_at(sp, ip);
+    ip += 1u64;
+    if tag < 128u8 {
+      let len = u64::from(tag) + 1u64;
+      copy_bytes(sp, ip, dp, op, len);
+      ip += len;
+      op += len;
+    } else {
+      let len = u64::from(tag - 128u8) + 4u64;
+      let dist = u64::from(byte_at(sp, ip)) | (u64::from(byte_at(sp, ip + 1u64)) << 8u64);
+      ip += 2u64;
+      let match_pos = op - dist;
+      for k in 0u64..len {
+        set_byte(dp, op + k, byte_at(dr, match_pos + k));
+      }
+      op += len;
+    }
+  }
+  return op;
+}
+
+fn main() -> i32 {
+  let phrase = String::from_literal("GET /api/v2/telemetry/frame?engine=bitters&shader=spirv16&pass=deferred HTTP/1.1\n").to_bytes();
+  let plen = phrase.len() as u64;
+  let pp : *const u8 = phrase.as_mut_ptr() as *const u8;
+  let n = CORPUS_LEN as u64;
+  let mut src = uninit_bytes(CORPUS_LEN);
+  let s = src.as_mut_ptr();
+  let mut rng : u64 = 0x123456789ABCDEF0u64;
+  let mut pos = 0u64;
+  while pos < n {
+    rng += 0x9E3779B97F4A7C15u64;
+    let mut z = rng;
+    z = (z ^ (z >> 30u64)) * 0xBF58476D1CE4E5B9u64;
+    z = (z ^ (z >> 27u64)) * 0x94D049BB133111EBu64;
+    z = z ^ (z >> 31u64);
+    if (z & 3u64) != 0u64 {
+      let mut take = n - pos;
+      if take > plen {
+        take = plen;
+      }
+      copy_bytes(pp, 0u64, s, pos, take);
+      if take > 12u64 {
+        set_byte(s, pos + 11u64, (48u64 + ((z >> 4u64) & 7u64)) as u8);
+      }
+      pos += take;
+    } else {
+      let mut run = 8u64 + ((z >> 8u64) & 15u64);
+      if run > n - pos {
+        run = n - pos;
+      }
+      for k in 0u64..run {
+        set_byte(s, pos + k, (((z >> ((k & 7u64) * 8u64)) ^ (pos + k)) & 0xFFu64) as u8);
+      }
+      pos += run;
+    }
+  }
+
+  let mut comp = uninit_bytes(CORPUS_LEN + CORPUS_LEN / 32 + 64);
+  let comp_len = lz77_compress(&src, &mut comp);
+  let mut dec = uninit_bytes(CORPUS_LEN);
+  let dec_len = lz77_decompress(&comp, comp_len, &mut dec);
+  if dec_len != n {
+    panic("lz77: length mismatch");
+  }
+  let a = src.slice(0, CORPUS_LEN);
+  let b = dec.slice(0, CORPUS_LEN);
+  for i in 0..CORPUS_LEN {
+    if a[i] != b[i] {
+      panic("lz77: data mismatch");
+    }
+  }
+
+  let mut h : u64 = 14695981039346656037u64;
+  for i in 0..CORPUS_LEN {
+    h = (h ^ u64::from(b[i])) * 1099511628211u64;
+  }
+  println!("RESULT={}:{}", comp_len, h);
+  return 0;
+}
